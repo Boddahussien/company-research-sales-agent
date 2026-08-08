@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+langchain
+langchain-openai
+python-dotenv
+google-search-results
+firecrawl-py
+exa-py
+langgraph
+pydantic
