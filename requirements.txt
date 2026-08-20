@@ -1,10 +1,11 @@
 fastapi
 uvicorn
 langchain
+langchain-core
 langchain-openai
+langgraph
 python-dotenv
 google-search-results
 firecrawl-py
 exa-py
-langgraph
 pydantic

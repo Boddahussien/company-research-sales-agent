@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class ResearchRequest(BaseModel):
+
     company_name: str = Field(
         min_length=2,
         max_length=100,
@@ -16,6 +17,7 @@ class ResearchRequest(BaseModel):
 
 
 class ResearchResponse(BaseModel):
+
     markdown: str = Field(
         description="Generated research report in Markdown format"
     )

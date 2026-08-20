@@ -1,14 +1,19 @@
-from config import EXA_API_KEY
+import logging
 
+from config import EXA_API_KEY
 from exa_py import Exa
 
 from domain.ports import SearchPort
+
+
+logger = logging.getLogger(__name__)
 
 
 class ExaSearchAdapter(SearchPort):
     """Search adapter using Exa."""
 
     def __init__(self):
+
         self.client = Exa(
             api_key=EXA_API_KEY
         )
@@ -17,28 +22,105 @@ class ExaSearchAdapter(SearchPort):
         self,
         company_name: str,
         company_domain: str | None = None,
+        query: str | None = None,
     ) -> list[dict]:
 
-        query = company_name
+        # -------------------------------------------------
+        # BUILD SEARCH QUERY
+        # -------------------------------------------------
 
-        if company_domain:
-            query = f"{company_name} {company_domain}"
+        if query:
 
-        result = self.client.search_and_contents(
-            query=query,
-            num_results=5,
-            text=True,
+            search_query = (
+                f"{company_name} {query}"
+            )
+
+        else:
+
+            search_query = company_name
+
+            if company_domain:
+
+                search_query = (
+                    f"{company_name} "
+                    f"{company_domain}"
+                )
+
+        logger.info(
+            "Exa query: %s",
+            search_query,
         )
+
+        # -------------------------------------------------
+        # EXA SEARCH
+        # -------------------------------------------------
+
+        try:
+
+            result = self.client.search(
+                query=search_query,
+                num_results=5,
+                type="auto",
+                contents={
+                    "text": True,
+                },
+            )
+
+        except Exception:
+
+            logger.exception(
+                "Exa search failed for query: %s",
+                search_query,
+            )
+
+            return []
+
+        # -------------------------------------------------
+        # NORMALIZE RESULTS
+        # -------------------------------------------------
 
         results = []
 
         for item in result.results:
+
             results.append(
                 {
-                    "title": item.title or "",
-                    "url": item.url or "",
-                    "snippet": getattr(item, "text", "") or "",
+                    "title": (
+                        getattr(
+                            item,
+                            "title",
+                            "",
+                        )
+                        or ""
+                    ),
+
+                    "url": (
+                        getattr(
+                            item,
+                            "url",
+                            "",
+                        )
+                        or ""
+                    ),
+
+                    "snippet": (
+                        getattr(
+                            item,
+                            "text",
+                            "",
+                        )
+                        or ""
+                    ),
+
+                    "source": "exa",
+
+                    "query": search_query,
                 }
             )
+
+        logger.info(
+            "ExaSearchAdapter returned %d results",
+            len(results),
+        )
 
         return results

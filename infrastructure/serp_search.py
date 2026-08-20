@@ -1,59 +1,145 @@
-from config import SERPAPI_API_KEY
+import logging
 
+from config import SERPAPI_API_KEY
 from serpapi import GoogleSearch
 
 from domain.ports import SearchPort
 
 
+logger = logging.getLogger(__name__)
+
+
 class SerpSearchAdapter(SearchPort):
-    """Search adapter using SerpAPI."""
+    """
+    Search adapter using SerpAPI.
+
+    The LLM-provided query is treated as the primary
+    research intent.
+    """
 
     def search(
         self,
         company_name: str,
         company_domain: str | None = None,
+        query: str | None = None,
     ) -> list[dict]:
+
         queries = []
 
-        if company_domain:
-            queries.append(f"site:{company_domain}")
-            queries.append(f"site:{company_domain} about")
-            queries.append(f"site:{company_domain} careers")
+        # -------------------------------------------------
+        # PRIMARY AGENT QUERY
+        # -------------------------------------------------
 
-        queries.append(f"{company_name} latest news")
-        queries.append(f"{company_name} funding")
+        if query:
 
-        results = []
-        seen_urls = set()
-
-        for query in queries:
-            search = GoogleSearch(
-                {
-                    "q": query,
-                    "api_key": SERPAPI_API_KEY,
-                    "num": 5,
-                }
+            queries.append(
+                f"{company_name} {query}"
             )
 
-            data = search.get_dict()
+        # -------------------------------------------------
+        # DOMAIN-SPECIFIC SEARCH
+        # -------------------------------------------------
 
-            for item in data.get("organic_results", []):
-                url = item.get("link", "")
+        if company_domain:
 
-                if not url or url in seen_urls:
-                    continue
+            if query:
 
-                seen_urls.add(url)
+                queries.append(
+                    f"site:{company_domain} {query}"
+                )
 
-                results.append(
+            else:
+
+                queries.append(
+                    f"site:{company_domain}"
+                )
+
+        # -------------------------------------------------
+        # FALLBACK QUERIES
+        # -------------------------------------------------
+
+        if not query:
+
+            queries.extend(
+                [
+                    f"{company_name} company overview",
+                    f"{company_name} products services",
+                    f"{company_name} latest news",
+                    f"{company_name} funding",
+                ]
+            )
+
+        results = []
+
+        seen_urls = set()
+
+        for search_query in queries:
+
+            logger.info(
+                "SerpAPI query: %s",
+                search_query,
+            )
+
+            try:
+
+                search = GoogleSearch(
                     {
-                        "title": item.get("title", ""),
-                        "url": url,
-                        "snippet": item.get("snippet", ""),
+                        "q": search_query,
+                        "api_key": SERPAPI_API_KEY,
+                        "num": 5,
                     }
                 )
 
-                if len(results) >= 5:
-                    return results
+                data = search.get_dict()
+
+            except Exception:
+
+                logger.exception(
+                    "SerpAPI search failed for query: %s",
+                    search_query,
+                )
+
+                continue
+
+            for item in data.get(
+                "organic_results",
+                [],
+            ):
+
+                url = item.get(
+                    "link",
+                    "",
+                )
+
+                if not url:
+                    continue
+
+                if url in seen_urls:
+                    continue
+
+                seen_urls.add(
+                    url
+                )
+
+                results.append(
+                    {
+                        "title": item.get(
+                            "title",
+                            "",
+                        ),
+                        "url": url,
+                        "snippet": item.get(
+                            "snippet",
+                            "",
+                        ),
+                        "source": "serpapi",
+                        "query": search_query,
+                    }
+                )
+
+        logger.info(
+            "SerpSearchAdapter returned %d results",
+            len(results),
+        )
 
         return results
