@@ -1,18 +1,21 @@
-"""Application DTOs.
-
-These objects belong to the application boundary and are intentionally
-independent from FastAPI/Pydantic HTTP schemas.
-"""
-
-from dataclasses import dataclass
+from pydantic import BaseModel, Field
 
 
-@dataclass(frozen=True, slots=True)
-class ResearchRequestDTO:
-    company_name: str
-    company_domain: str | None = None
+class ResearchRequestDTO(BaseModel):
+    company_name: str = Field(
+        min_length=2,
+        max_length=100,
+        description="Name of the company to research",
+    )
+
+    company_domain: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Optional website domain",
+    )
 
 
-@dataclass(frozen=True, slots=True)
-class ResearchResponseDTO:
-    markdown: str
+class ResearchResponseDTO(BaseModel):
+    markdown: str = Field(
+        description="Generated research report in Markdown format",
+    )

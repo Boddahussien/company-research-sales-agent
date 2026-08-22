@@ -15,7 +15,7 @@ from langgraph.graph import (
 
 from langgraph.prebuilt import ToolNode
 
-from agent import (
+from infrastructure.container import (
     scraper_adapter,
     llm_adapter,
 )

@@ -2,8 +2,7 @@ import logging
 
 from langchain_core.tools import tool
 
-from agent import search_adapter
-
+from infrastructure.container import search_adapter
 
 logger = logging.getLogger(__name__)
 

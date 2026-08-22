@@ -1,126 +1,71 @@
-# Architecture
+# Company Research Agent Architecture
 
-## High-Level Architecture
+## Overview
 
-```text
-                    +----------------------+
-                    |       FastAPI        |
-                    |      POST /research  |
-                    +----------+-----------+
-                               |
-                               v
-                    +----------------------+
-                    |    LangGraph Graph   |
-                    +----------+-----------+
-                               |
-              +----------------+----------------+
-              |                                 |
-              v                                 v
-        +-----------+                     +------------+
-        | Search    |                     | Scrape     |
-        | Node      |-------------------->| Node       |
-        +-----+-----+                     +------+-----+
-              |                                  |
-              v                                  v
-    +-------------------+               +----------------+
-    | SearchAggregator  |               | Firecrawl      |
-    +---------+---------+               +-------+--------+
-              |                                 |
-       +------+-------+                         |
-       |              |                         |
-       v              v                         v
-    SerpAPI          Exa                  Scraped Markdown
-       |              |                         |
-       +------+-------+                         |
-              |                                 |
-              +----------------+----------------+
-                               |
-                               v
-                       +---------------+
-                       |  Report Node   |
-                       +-------+-------+
-                               |
-                               v
-                         Aurai LLM
-                               |
-                               v
-                       Markdown Report
-```
+The Company Research Agent is an AI-powered B2B research system that collects external evidence about a company and generates a structured sales intelligence report.
 
-## Layers
+The system is built using:
 
-### Domain
+- FastAPI for the HTTP API.
+- Pydantic for API request and response validation.
+- LangGraph for workflow orchestration.
+- Aurai as the LLM provider through an OpenAI-compatible interface.
+- SerpAPI and Exa as search providers.
+- Firecrawl for website scraping.
 
-`domain/ports.py`
+The architecture separates:
 
-Defines the contracts expected by the application:
+- Presentation
+- Application
+- Domain
+- Infrastructure
+- Workflow orchestration
+- State management
 
-- Search
-- Scraping
-- LLM report generation
+The project intentionally avoids unnecessary dependency-injection frameworks, factories, and excessive abstractions.
 
-The domain does not depend on concrete external providers.
+---
 
-### Application
-
-`application/research_service.py`
-
-Coordinates the research process:
-
-1. Search.
-2. Extract URLs.
-3. Scrape.
-4. Limit content.
-5. Generate report.
-
-### Infrastructure
-
-Concrete implementations live here:
-
-- `serp_search.py`
-- `exa_search.py`
-- `search_aggregator.py`
-- `firecrawl_scraper.py`
-- `aurai_llm.py`
-
-### Graph
-
-`graph.py`
-
-LangGraph turns the workflow into explicit nodes and edges:
+## Project Structure
 
 ```text
-START -> search -> scrape -> report -> END
-```
-
-This gives the project a foundation for adding branching, retries, validation, or additional research steps later.
-
-### Composition Root
-
-`agent.py`
-
-Creates the concrete adapters and connects them to `ResearchService`.
-
-### API
-
-`app.py`
-
-Exposes the application through FastAPI and validates requests using Pydantic models.
-
-## Data Flow
-
-```text
-ResearchRequest
-      |
-      v
-LangGraph State
-      |
-      +--> search_results
-      |
-      +--> scraped_content
-      |
-      +--> report
-      |
-      v
-ResearchResponse
-```
+company-research-agent/
+│
+├── app.py
+├── graph.py
+├── ARCHITECTURE.md
+├── README.md
+│
+├── application/
+│   ├── __init__.py
+│   ├── dtos.py
+│   └── research_use_case.py
+│
+├── domain/
+│   ├── __init__.py
+│   └── ports.py
+│
+├── models/
+│   ├── __init__.py
+│   └── research_state.py
+│
+├── infrastructure/
+│   ├── __init__.py
+│   ├── container.py
+│   ├── aurai_llm.py
+│   ├── exa_search.py
+│   ├── firecrawl_scraper.py
+│   ├── search_aggregator.py
+│   ├── serp_search.py
+│   │
+│   └── tools/
+│       ├── __init__.py
+│       └── search_tools.py
+│
+├── presentation/
+│   ├── __init__.py
+│   ├── api.py
+│   ├── mappers.py
+│   └── schemas.py
+│
+└── tests/

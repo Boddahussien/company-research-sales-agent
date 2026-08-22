@@ -26,5 +26,5 @@ class ResearchUseCase:
         )
 
         return ResearchResponseDTO(
-            markdown=result["report"]
+            markdown=result["report"],
         )
