@@ -19,6 +19,10 @@ from prompts import (
     RESEARCH_USER_PROMPT,
     RESEARCH_EVALUATOR_SYSTEM_PROMPT,
     RESEARCH_EVALUATOR_USER_PROMPT,
+    ICP_FILTER_SYSTEM_PROMPT,
+    ICP_FILTER_USER_PROMPT,
+    DISCOVERY_SYSTEM_PROMPT,
+    DISCOVERY_USER_PROMPT,
 )
 
 
@@ -404,3 +408,175 @@ company domain when calling search_company.
         )
 
         return response.content
+
+    # -------------------------------------------------
+    # JSON response cleaning helper
+    # -------------------------------------------------
+
+    @staticmethod
+    def _clean_json_response(
+        raw_content: str,
+    ) -> dict:
+        """
+        Parse a JSON response from the LLM.
+
+        Handles optional Markdown JSON fences.
+        """
+
+        if not raw_content:
+            raise ValueError(
+                "LLM returned empty content."
+            )
+
+        cleaned = raw_content.strip()
+
+        if cleaned.startswith(
+            "```json"
+        ):
+            cleaned = cleaned[7:]
+
+        elif cleaned.startswith(
+            "```"
+        ):
+            cleaned = cleaned[3:]
+
+        if cleaned.endswith(
+            "```"
+        ):
+            cleaned = cleaned[:-3]
+
+        cleaned = cleaned.strip()
+
+        try:
+            result = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            logger.error(
+                "LLM returned invalid JSON: %s",
+                raw_content[:500],
+            )
+            raise ValueError(
+                "LLM returned invalid JSON."
+            ) from exc
+
+        if not isinstance(result, dict):
+            raise ValueError(
+                "LLM output must be a JSON object."
+            )
+
+        return result
+
+    # -------------------------------------------------
+    # ICP Filter
+    # -------------------------------------------------
+
+    async def filter_companies_batch(
+        self,
+        companies: list[dict],
+        icp_description: str,
+    ) -> list[dict]:
+        """
+        Filter a batch of companies against an ICP.
+
+        Expects a batch of up to 10 companies.
+        Returns only the relevant ones.
+        """
+
+        companies_json = json.dumps(
+            companies,
+            ensure_ascii=False,
+            indent=2,
+        )
+
+        prompt = (
+            ICP_FILTER_SYSTEM_PROMPT
+            + "\n\n"
+            + ICP_FILTER_USER_PROMPT.format(
+                icp_description=icp_description,
+                companies_json=companies_json,
+            )
+        )
+
+        logger.info(
+            "Running ICP filter on %d companies",
+            len(companies),
+        )
+
+        response = await self.llm.ainvoke(
+            prompt
+        )
+
+        result = self._clean_json_response(
+            response.content
+        )
+
+        relevant = result.get(
+            "relevant_companies",
+            [],
+        )
+
+        if not isinstance(relevant, list):
+            relevant = []
+
+        logger.info(
+            "ICP filter: %d/%d companies passed",
+            len(relevant),
+            len(companies),
+        )
+
+        return relevant
+
+    # -------------------------------------------------
+    # Discovery / Lookalike
+    # -------------------------------------------------
+
+    async def discover_lookalikes(
+        self,
+        company_name: str,
+        company_domain: str | None,
+        report: str,
+    ) -> list[dict]:
+        """
+        Generate lookalike company suggestions
+        based on a completed research report.
+        """
+
+        prompt = (
+            DISCOVERY_SYSTEM_PROMPT
+            + "\n\n"
+            + DISCOVERY_USER_PROMPT.format(
+                company_name=company_name,
+                company_domain=(
+                    company_domain or "N/A"
+                ),
+                report=report,
+            )
+        )
+
+        logger.info(
+            "Running discovery for %s",
+            company_name,
+        )
+
+        response = await self.llm.ainvoke(
+            prompt
+        )
+
+        result = self._clean_json_response(
+            response.content
+        )
+
+        lookalikes = result.get(
+            "lookalikes",
+            [],
+        )
+
+        if not isinstance(lookalikes, list):
+            lookalikes = []
+
+        logger.info(
+            "Discovery: found %d lookalikes for %s",
+            len(lookalikes),
+            company_name,
+        )
+
+        return lookalikes

@@ -1,6 +1,23 @@
+# =========================================================
+# graph/research_subgraph.py
+# =========================================================
+
+"""
+Deep Research Sub-Graph.
+
+This is the original single-company research workflow
+extracted into a self-contained sub-graph:
+
+    researcher → tools → collect → scrape → evaluator → report
+
+All node functions, routers, and helpers are preserved
+from the original graph.py with no logic modifications.
+
+The discovery (lookalike) agent runs after the report.
+"""
+
 import json
 import logging
-from typing import TypedDict
 
 from langchain_core.messages import (
     HumanMessage,
@@ -24,6 +41,10 @@ from infrastructure.tools.search_tools import (
     search_company,
 )
 
+from infrastructure.cache import research_cache
+
+from graph.state import ResearchState
+
 
 logger = logging.getLogger(__name__)
 
@@ -32,18 +53,6 @@ logger = logging.getLogger(__name__)
 # CONFIGURATION
 # =========================================================
 
-# Maximum number of complete research cycles:
-#
-# researcher
-#     ↓
-# search tool
-#     ↓
-# collect results
-#     ↓
-# scrape
-#     ↓
-# evaluator
-#
 MAX_RESEARCH_ITERATIONS = 3
 
 MAX_SCRAPE_URLS = 3
@@ -112,35 +121,6 @@ IMPORTANT TOOL PARAMETERS:
   use that exact query in the search_company tool.
 - Do not omit the company domain when it is available.
 """
-
-
-# =========================================================
-# STATE
-# =========================================================
-
-class ResearchState(TypedDict, total=False):
-
-    company_name: str
-
-    company_domain: str | None
-
-    search_results: list[dict]
-
-    scraped_urls: list[str]
-
-    scraped_content: str
-
-    research_context: str
-
-    report: str
-
-    messages: list
-
-    iteration: int
-
-    evaluation: dict
-
-    evaluation_history: list[dict]
 
 
 # =========================================================
@@ -929,8 +909,6 @@ def route_after_evaluator(
 
     MAX_RESEARCH_ITERATIONS is checked HERE, after the
     current search/scrape/evaluation cycle has completed.
-
-    This is the key fix for the previous bug.
     """
 
     iteration = state.get(
@@ -1049,107 +1027,195 @@ async def report_node(
 
 
 # =========================================================
-# GRAPH
+# DISCOVERY / LOOKALIKE NODE
 # =========================================================
 
-graph_builder = StateGraph(
-    ResearchState
-)
+async def discovery_node(
+    state: ResearchState,
+):
+    """
+    Generate lookalike company suggestions based
+    on the completed research report.
 
+    Output-only: lookalikes are NOT fed back into
+    the pipeline.
+    """
 
-# =========================================================
-# NODES
-# =========================================================
+    report = state.get(
+        "report",
+        "",
+    )
 
-graph_builder.add_node(
-    "researcher",
-    researcher_node,
-)
+    if not report:
 
-graph_builder.add_node(
-    "tools",
-    ToolNode(
-        [search_company]
-    ),
-)
+        logger.warning(
+            "No report available for discovery"
+        )
 
-graph_builder.add_node(
-    "collect_tool_results",
-    collect_tool_results,
-)
+        return {
+            "lookalikes": [],
+        }
 
-graph_builder.add_node(
-    "scrape",
-    scrape_node,
-)
+    company_name = state[
+        "company_name"
+    ]
 
-graph_builder.add_node(
-    "evaluator",
-    evaluator_node,
-)
+    company_domain = state.get(
+        "company_domain"
+    )
 
-graph_builder.add_node(
-    "report",
-    report_node,
-)
+    logger.info(
+        "Running discovery agent for %s",
+        company_name,
+    )
 
+    try:
 
-# =========================================================
-# EDGES
-# =========================================================
+        lookalikes = await llm_adapter.discover_lookalikes(
+            company_name=company_name,
+            company_domain=company_domain,
+            report=report,
+        )
 
-graph_builder.add_edge(
-    START,
-    "researcher",
-)
+    except Exception:
 
+        logger.exception(
+            "Discovery agent failed for %s",
+            company_name,
+        )
 
-graph_builder.add_conditional_edges(
-    "researcher",
-    route_after_researcher,
-    {
-        "tools": "tools",
-        "report": "report",
-    },
-)
+        lookalikes = []
 
+    # -------------------------------------------------
+    # Cache the completed report + lookalikes
+    # -------------------------------------------------
 
-graph_builder.add_edge(
-    "tools",
-    "collect_tool_results",
-)
+    research_cache.put(
+        company_name=company_name,
+        company_domain=company_domain,
+        report=report,
+        lookalikes=lookalikes,
+    )
 
-
-graph_builder.add_edge(
-    "collect_tool_results",
-    "scrape",
-)
-
-
-graph_builder.add_edge(
-    "scrape",
-    "evaluator",
-)
-
-
-graph_builder.add_conditional_edges(
-    "evaluator",
-    route_after_evaluator,
-    {
-        "researcher": "researcher",
-        "report": "report",
-    },
-)
-
-
-graph_builder.add_edge(
-    "report",
-    END,
-)
+    return {
+        "lookalikes": lookalikes,
+    }
 
 
 # =========================================================
-# COMPILE
+# BUILD SUB-GRAPH
 # =========================================================
 
-research_graph = graph_builder.compile()
+def build_research_subgraph() -> StateGraph:
+    """
+    Build and compile the deep research sub-graph.
+
+    Flow:
+        researcher → tools → collect → scrape
+            → evaluator → (loop or report)
+            → discovery → END
+    """
+
+    builder = StateGraph(ResearchState)
+
+    # -------------------------------------------------
+    # NODES
+    # -------------------------------------------------
+
+    builder.add_node(
+        "researcher",
+        researcher_node,
+    )
+
+    builder.add_node(
+        "tools",
+        ToolNode(
+            [search_company]
+        ),
+    )
+
+    builder.add_node(
+        "collect_tool_results",
+        collect_tool_results,
+    )
+
+    builder.add_node(
+        "scrape",
+        scrape_node,
+    )
+
+    builder.add_node(
+        "evaluator",
+        evaluator_node,
+    )
+
+    builder.add_node(
+        "report",
+        report_node,
+    )
+
+    builder.add_node(
+        "discovery",
+        discovery_node,
+    )
+
+    # -------------------------------------------------
+    # EDGES
+    # -------------------------------------------------
+
+    builder.add_edge(
+        START,
+        "researcher",
+    )
+
+    builder.add_conditional_edges(
+        "researcher",
+        route_after_researcher,
+        {
+            "tools": "tools",
+            "report": "report",
+        },
+    )
+
+    builder.add_edge(
+        "tools",
+        "collect_tool_results",
+    )
+
+    builder.add_edge(
+        "collect_tool_results",
+        "scrape",
+    )
+
+    builder.add_edge(
+        "scrape",
+        "evaluator",
+    )
+
+    builder.add_conditional_edges(
+        "evaluator",
+        route_after_evaluator,
+        {
+            "researcher": "researcher",
+            "report": "report",
+        },
+    )
+
+    builder.add_edge(
+        "report",
+        "discovery",
+    )
+
+    builder.add_edge(
+        "discovery",
+        END,
+    )
+
+    return builder.compile()
+
+
+# =========================================================
+# COMPILED SUB-GRAPH
+# =========================================================
+
+research_subgraph = build_research_subgraph()

@@ -64,3 +64,26 @@ class LLMPort(Protocol):
         content: str,
     ) -> str:
         """Generate a research report."""
+
+    async def filter_companies_batch(
+        self,
+        companies: list[dict],
+        icp_description: str,
+    ) -> list[dict]:
+        """
+        Filter a batch of companies against an
+        Ideal Customer Profile.
+
+        Returns only the relevant companies.
+        """
+
+    async def discover_lookalikes(
+        self,
+        company_name: str,
+        company_domain: str | None,
+        report: str,
+    ) -> list[dict]:
+        """
+        Generate lookalike company suggestions
+        based on a completed research report.
+        """
