@@ -50,11 +50,13 @@ class ResearchState(TypedDict, total=False):
 # LIGHTWEIGHT COMPANY IDENTIFIER
 # =========================================================
 
-class CompanyInput(TypedDict):
+class CompanyInput(TypedDict, total=False):
 
     company_name: str
 
     company_domain: str | None
+    
+    summary: str | None
 
 
 # =========================================================

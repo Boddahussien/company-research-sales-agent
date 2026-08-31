@@ -8,6 +8,8 @@ import os
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from langchain_core.messages import SystemMessage, HumanMessage
+from pydantic import BaseModel, Field
 
 from domain.ports import (
     LLMPort,
@@ -31,6 +33,34 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 
+# =========================================================
+# PYDANTIC SCHEMAS FOR STRUCTURED OUTPUT
+# =========================================================
+
+class ResearchEvaluationOutput(BaseModel):
+    decision: str = Field(description="SUFFICIENT or RESEARCH_MORE")
+    missing_information: list[str] = Field(description="List of missing important information")
+    research_area: str = Field(description="The primary research area that is missing")
+    recommended_query: str = Field(description="One specific query to find missing info")
+    reason: str = Field(description="Reasoning for the decision")
+
+class FilterCompanyOutput(BaseModel):
+    company_name: str
+    company_domain: str | None
+    reason: str
+
+class FilterBatchOutput(BaseModel):
+    relevant_companies: list[FilterCompanyOutput]
+
+class LookalikeCompanyOutput(BaseModel):
+    company_name: str
+    company_domain: str | None
+    reason: str
+
+class DiscoveryOutput(BaseModel):
+    lookalikes: list[LookalikeCompanyOutput]
+
+
 class AuraiLLMAdapter(LLMPort):
     """
     LLM adapter using Aurai through the
@@ -39,23 +69,14 @@ class AuraiLLMAdapter(LLMPort):
 
     def __init__(self):
 
-        api_key = os.getenv(
-            "OPENAI_API_KEY"
-        )
-
-        base_url = os.getenv(
-            "OPENAI_BASE_URL"
-        )
+        api_key = os.getenv("OPENAI_API_KEY")
+        base_url = os.getenv("OPENAI_BASE_URL")
 
         if not api_key:
-            raise ValueError(
-                "OPENAI_API_KEY is not configured."
-            )
+            raise ValueError("OPENAI_API_KEY is not configured.")
 
         if not base_url:
-            raise ValueError(
-                "OPENAI_BASE_URL is not configured."
-            )
+            raise ValueError("OPENAI_BASE_URL is not configured.")
 
         self.llm = ChatOpenAI(
             model="Aurai-3.0",
@@ -74,89 +95,37 @@ class AuraiLLMAdapter(LLMPort):
         """
         Ask Aurai whether additional external research
         should be performed.
-
-        This method supports LangChain tool calling.
         """
 
-        from infrastructure.tools.search_tools import (
-            search_company,
-        )
+        from infrastructure.tools.search_tools import search_company
 
-        llm_with_tools = self.llm.bind_tools(
-            [search_company]
-        )
+        llm_with_tools = self.llm.bind_tools([search_company])
 
         if messages:
-
-            conversation = list(
-                messages
-            )
-
+            conversation = list(messages)
         else:
-
             conversation = [
-                {
-                    "role": "system",
-                    "content": """
+                SystemMessage(content="""
 You are an autonomous B2B company research agent.
-
-Use the search_company tool when external evidence
-is required.
-
+Use the search_company tool when external evidence is required.
 Do not invent information.
-
-Perform targeted research only when important
-information is missing.
-
-When enough evidence has been collected,
-do not call the search tool again.
-
-Always preserve the original company name and
-company domain when calling search_company.
-""",
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        f"Company Name: {company_name}\n"
-                        f"Company Domain: "
-                        f"{company_domain or 'N/A'}\n\n"
-                        "Current research:\n"
-                        f"{research_context or 'No research yet.'}\n\n"
-                        "Decide whether more research is required."
-                    ),
-                },
+Perform targeted research only when important information is missing.
+When enough evidence has been collected, do not call the search tool again.
+Always preserve the original company name and company domain when calling search_company.
+"""),
+                HumanMessage(content=(
+                    f"Company Name: {company_name}\n"
+                    f"Company Domain: {company_domain or 'N/A'}\n\n"
+                    "Current research:\n"
+                    f"{research_context or 'No research yet.'}\n\n"
+                    "Decide whether more research is required."
+                ))
             ]
 
         if not conversation:
+            raise ValueError("Research conversation is empty.")
 
-            raise ValueError(
-                "Research conversation is empty."
-            )
-
-        has_user_message = any(
-            getattr(
-                message,
-                "type",
-                None,
-            )
-            in {
-                "human",
-                "user",
-            }
-            for message in conversation
-        )
-
-        if not has_user_message:
-
-            raise ValueError(
-                "Research conversation does not contain "
-                "a user message."
-            )
-
-        return await llm_with_tools.ainvoke(
-            conversation
-        )
+        return await llm_with_tools.ainvoke(conversation)
 
     async def evaluate_research(
         self,
@@ -166,218 +135,59 @@ company domain when calling search_company.
         evaluation_history: list[dict] | None = None,
     ) -> ResearchEvaluation:
         """
-        Evaluate whether the collected research is
-        sufficient for the final report.
-
-        The evaluator does NOT use tools.
-
-        It evaluates the current evidence and recommends
-        one focused research query when important
-        information is missing.
+        Evaluate whether the collected research is sufficient.
         """
 
-        history = (
-            evaluation_history
-            or []
-        )
+        history = evaluation_history or []
+        history_text = json.dumps(history, ensure_ascii=False, indent=2) if history else "No previous evaluations."
 
-        if history:
-
-            history_text = json.dumps(
-                history,
-                ensure_ascii=False,
-                indent=2,
-            )
-
-        else:
-
-            history_text = (
-                "No previous evaluations."
-            )
-
-        prompt = (
-            RESEARCH_EVALUATOR_SYSTEM_PROMPT
-            + "\n\n"
-            + RESEARCH_EVALUATOR_USER_PROMPT.format(
-                company_name=company_name,
-                company_domain=(
-                    company_domain
-                    or "N/A"
-                ),
-                content=(
-                    research_context
-                    or "No research evidence collected."
-                ),
-            )
-            + "\n\n"
-            + "==================================================\n"
-            + "PREVIOUS EVALUATION HISTORY\n"
-            + "==================================================\n\n"
-            + history_text
-            + "\n\n"
-            + "Do not repeat a research direction that "
-              "has already been attempted."
-        )
-
-        logger.info(
-            "Running research evaluator"
-        )
-
-        response = await self.llm.ainvoke(
-            prompt
-        )
-
-        raw_content = response.content
-
-        if not raw_content:
-            raise ValueError(
-                "Research evaluator returned empty content."
-            )
-
-        # -------------------------------------------------
-        # Handle possible Markdown JSON fences.
-        # -------------------------------------------------
-
-        cleaned = raw_content.strip()
-
-        if cleaned.startswith(
-            "```json"
-        ):
-
-            cleaned = cleaned[
-                7:
-            ]
-
-        elif cleaned.startswith(
-            "```"
-        ):
-
-            cleaned = cleaned[
-                3:
-            ]
-
-        if cleaned.endswith(
-            "```"
-        ):
-
-            cleaned = cleaned[
-                :-3
-            ]
-
-        cleaned = cleaned.strip()
-
-        try:
-
-            evaluation = json.loads(
-                cleaned
-            )
-
-        except json.JSONDecodeError as exc:
-
-            logger.error(
-                "Evaluator returned invalid JSON: %s",
-                raw_content,
-            )
-
-            raise ValueError(
-                "Research evaluator returned invalid JSON."
-            ) from exc
-
-        if not isinstance(
-            evaluation,
-            dict,
-        ):
-
-            raise ValueError(
-                "Research evaluator output must be a JSON object."
-            )
-
-        decision = evaluation.get(
-            "decision"
-        )
-
-        if decision not in {
-            "SUFFICIENT",
-            "RESEARCH_MORE",
-        }:
-
-            raise ValueError(
-                "Evaluator decision must be "
-                "SUFFICIENT or RESEARCH_MORE."
-            )
-
-        missing_information = evaluation.get(
-            "missing_information",
-            [],
-        )
-
-        if not isinstance(
-            missing_information,
-            list,
-        ):
-
-            missing_information = [
-                str(
-                    missing_information
+        messages = [
+            SystemMessage(content=RESEARCH_EVALUATOR_SYSTEM_PROMPT),
+            HumanMessage(content=(
+                RESEARCH_EVALUATOR_USER_PROMPT.format(
+                    company_name=company_name,
+                    company_domain=(company_domain or "N/A"),
+                    content=(research_context or "No research evidence collected.")
                 )
-            ]
+                + "\n\n"
+                + "==================================================\n"
+                + "PREVIOUS EVALUATION HISTORY\n"
+                + "==================================================\n\n"
+                + history_text
+                + "\n\n"
+                + "Do not repeat a research direction that has already been attempted."
+            ))
+        ]
 
-        research_area = str(
-            evaluation.get(
-                "research_area",
-                "",
-            )
-            or ""
-        )
+        logger.info("Running research evaluator (structured output)")
 
-        recommended_query = str(
-            evaluation.get(
-                "recommended_query",
-                "",
-            )
-            or ""
-        )
+        llm_structured = self.llm.with_structured_output(ResearchEvaluationOutput)
+        response = await llm_structured.ainvoke(messages)
 
-        reason = str(
-            evaluation.get(
-                "reason",
-                "",
-            )
-            or ""
-        )
+        decision = response.decision
+        recommended_query = response.recommended_query
 
-        # -------------------------------------------------
-        # Safety normalization.
-        # -------------------------------------------------
+        if decision not in {"SUFFICIENT", "RESEARCH_MORE"}:
+            decision = "SUFFICIENT"
 
         if decision == "SUFFICIENT":
-
             recommended_query = ""
-
         if decision == "RESEARCH_MORE" and not recommended_query:
-
-            logger.warning(
-                "Evaluator requested more research "
-                "without providing a query."
-            )
-
+            logger.warning("Evaluator requested more research without providing a query.")
             decision = "SUFFICIENT"
 
         evaluation: ResearchEvaluation = {
             "decision": decision,
-            "missing_information": [
-                str(item)
-                for item in missing_information
-            ],
-            "research_area": research_area,
+            "missing_information": response.missing_information,
+            "research_area": response.research_area,
             "recommended_query": recommended_query,
-            "reason": reason,
+            "reason": response.reason,
         }
 
         logger.info(
             "Research evaluation decision=%s area=%s query=%s",
             decision,
-            research_area,
+            evaluation["research_area"],
             recommended_query,
         )
 
@@ -390,80 +200,17 @@ company domain when calling search_company.
         content: str,
     ) -> str:
 
-        prompt = (
-            RESEARCH_SYSTEM_PROMPT
-            + "\n\n"
-            + RESEARCH_USER_PROMPT.format(
+        messages = [
+            SystemMessage(content=RESEARCH_SYSTEM_PROMPT),
+            HumanMessage(content=RESEARCH_USER_PROMPT.format(
                 company_name=company_name,
-                company_domain=(
-                    company_domain
-                    or "N/A"
-                ),
+                company_domain=(company_domain or "N/A"),
                 content=content,
-            )
-        )
+            ))
+        ]
 
-        response = await self.llm.ainvoke(
-            prompt
-        )
-
+        response = await self.llm.ainvoke(messages)
         return response.content
-
-    # -------------------------------------------------
-    # JSON response cleaning helper
-    # -------------------------------------------------
-
-    @staticmethod
-    def _clean_json_response(
-        raw_content: str,
-    ) -> dict:
-        """
-        Parse a JSON response from the LLM.
-
-        Handles optional Markdown JSON fences.
-        """
-
-        if not raw_content:
-            raise ValueError(
-                "LLM returned empty content."
-            )
-
-        cleaned = raw_content.strip()
-
-        if cleaned.startswith(
-            "```json"
-        ):
-            cleaned = cleaned[7:]
-
-        elif cleaned.startswith(
-            "```"
-        ):
-            cleaned = cleaned[3:]
-
-        if cleaned.endswith(
-            "```"
-        ):
-            cleaned = cleaned[:-3]
-
-        cleaned = cleaned.strip()
-
-        try:
-            result = json.loads(cleaned)
-        except json.JSONDecodeError as exc:
-            logger.error(
-                "LLM returned invalid JSON: %s",
-                raw_content[:500],
-            )
-            raise ValueError(
-                "LLM returned invalid JSON."
-            ) from exc
-
-        if not isinstance(result, dict):
-            raise ValueError(
-                "LLM output must be a JSON object."
-            )
-
-        return result
 
     # -------------------------------------------------
     # ICP Filter
@@ -476,46 +223,32 @@ company domain when calling search_company.
     ) -> list[dict]:
         """
         Filter a batch of companies against an ICP.
-
-        Expects a batch of up to 10 companies.
-        Returns only the relevant ones.
+        Uses structured output.
         """
 
-        companies_json = json.dumps(
-            companies,
-            ensure_ascii=False,
-            indent=2,
-        )
+        companies_json = json.dumps(companies, ensure_ascii=False, indent=2)
 
-        prompt = (
-            ICP_FILTER_SYSTEM_PROMPT
-            + "\n\n"
-            + ICP_FILTER_USER_PROMPT.format(
+        messages = [
+            SystemMessage(content=ICP_FILTER_SYSTEM_PROMPT),
+            HumanMessage(content=ICP_FILTER_USER_PROMPT.format(
                 icp_description=icp_description,
                 companies_json=companies_json,
-            )
-        )
+            ))
+        ]
 
-        logger.info(
-            "Running ICP filter on %d companies",
-            len(companies),
-        )
+        logger.info("Running ICP filter on %d companies (structured output)", len(companies))
 
-        response = await self.llm.ainvoke(
-            prompt
-        )
+        llm_structured = self.llm.with_structured_output(FilterBatchOutput)
+        response = await llm_structured.ainvoke(messages)
 
-        result = self._clean_json_response(
-            response.content
-        )
-
-        relevant = result.get(
-            "relevant_companies",
-            [],
-        )
-
-        if not isinstance(relevant, list):
-            relevant = []
+        relevant = [
+            {
+                "company_name": c.company_name,
+                "company_domain": c.company_domain,
+                "reason": c.reason
+            }
+            for c in response.relevant_companies
+        ]
 
         logger.info(
             "ICP filter: %d/%d companies passed",
@@ -536,42 +269,31 @@ company domain when calling search_company.
         report: str,
     ) -> list[dict]:
         """
-        Generate lookalike company suggestions
-        based on a completed research report.
+        Generate lookalike company suggestions.
         """
 
-        prompt = (
-            DISCOVERY_SYSTEM_PROMPT
-            + "\n\n"
-            + DISCOVERY_USER_PROMPT.format(
+        messages = [
+            SystemMessage(content=DISCOVERY_SYSTEM_PROMPT),
+            HumanMessage(content=DISCOVERY_USER_PROMPT.format(
                 company_name=company_name,
-                company_domain=(
-                    company_domain or "N/A"
-                ),
+                company_domain=(company_domain or "N/A"),
                 report=report,
-            )
-        )
+            ))
+        ]
 
-        logger.info(
-            "Running discovery for %s",
-            company_name,
-        )
+        logger.info("Running discovery for %s (structured output)", company_name)
 
-        response = await self.llm.ainvoke(
-            prompt
-        )
+        llm_structured = self.llm.with_structured_output(DiscoveryOutput)
+        response = await llm_structured.ainvoke(messages)
 
-        result = self._clean_json_response(
-            response.content
-        )
-
-        lookalikes = result.get(
-            "lookalikes",
-            [],
-        )
-
-        if not isinstance(lookalikes, list):
-            lookalikes = []
+        lookalikes = [
+            {
+                "company_name": l.company_name,
+                "company_domain": l.company_domain,
+                "reason": l.reason
+            }
+            for l in response.lookalikes
+        ]
 
         logger.info(
             "Discovery: found %d lookalikes for %s",

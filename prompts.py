@@ -296,14 +296,6 @@ sales intelligence report.
 DECISION
 ==================================================
 
-You must return one of:
-
-SUFFICIENT
-
-or
-
-RESEARCH_MORE
-
 Use RESEARCH_MORE when important evidence is missing
 or when an important research area requires deeper
 investigation.
@@ -376,43 +368,6 @@ Consider these areas when relevant:
 
 Do not blindly follow this order if the evidence
 indicates another area is more important.
-
-==================================================
-OUTPUT FORMAT
-==================================================
-
-Return ONLY valid JSON.
-
-Use exactly this structure:
-
-{
-  "decision": "SUFFICIENT",
-  "missing_information": [],
-  "research_area": "",
-  "recommended_query": "",
-  "reason": ""
-}
-
-or:
-
-{
-  "decision": "RESEARCH_MORE",
-  "missing_information": [
-    "..."
-  ],
-  "research_area": "...",
-  "recommended_query": "...",
-  "reason": "..."
-}
-
-==================================================
-IMPORTANT
-==================================================
-
-The evaluator does NOT generate the final report.
-
-It only evaluates research completeness and recommends
-the next research direction.
 """
 
 
@@ -436,8 +391,6 @@ END RESEARCH EVIDENCE
 ==================================================
 
 Determine whether the research is sufficient.
-
-Return ONLY the required JSON structure.
 """
 
 
@@ -452,11 +405,6 @@ Your job is to evaluate a batch of companies against
 an Ideal Customer Profile (ICP) and determine which
 companies are relevant prospects.
 
-You do NOT search the web.
-You do NOT scrape websites.
-You make your judgment based ONLY on the company name,
-domain, and your general knowledge.
-
 ==================================================
 EVALUATION RULES
 ==================================================
@@ -464,39 +412,17 @@ EVALUATION RULES
 For each company in the batch:
 
 1. Consider whether the company could plausibly match
-   the described ICP based on its name and domain.
+   the described ICP based on its name, domain, and the
+   provided summary from a lightweight search.
 
-2. When uncertain, INCLUDE the company rather than
-   exclude it. False negatives are more costly than
-   false positives at this stage.
+2. If the company is a massive tech giant (e.g., Google, Amazon) 
+   or clearly out of scope for standard B2B outreach, mark it as NOT relevant
+   to save deep-research resources.
 
-3. Do NOT invent detailed information about companies.
-   Base your judgment on what is reasonably inferable
-   from the company name and domain.
+3. Base your judgment on what is reasonably inferable
+   from the provided company summary.
 
-==================================================
-OUTPUT FORMAT
-==================================================
-
-Return ONLY valid JSON.
-
-Use exactly this structure:
-
-{
-  "relevant_companies": [
-    {
-      "company_name": "...",
-      "company_domain": "...",
-      "reason": "Brief reason for inclusion"
-    }
-  ]
-}
-
-Include ONLY companies that are relevant to the ICP.
-
-Do NOT include companies that clearly do not match.
-
-Do NOT add companies that were not in the input batch.
+Only return companies that are relevant to the ICP.
 """
 
 
@@ -511,7 +437,7 @@ IDEAL CUSTOMER PROFILE
 {icp_description}
 
 ==================================================
-COMPANIES TO EVALUATE
+COMPANIES TO EVALUATE (WITH SUMMARY)
 ==================================================
 
 {companies_json}
@@ -519,8 +445,6 @@ COMPANIES TO EVALUATE
 ==================================================
 END COMPANIES
 ==================================================
-
-Return ONLY the relevant companies as JSON.
 """
 
 
@@ -563,24 +487,6 @@ SUGGESTION RULES
 6. Do NOT invent fictional companies.
 
 7. If the company domain is unknown, set it to null.
-
-==================================================
-OUTPUT FORMAT
-==================================================
-
-Return ONLY valid JSON.
-
-Use exactly this structure:
-
-{
-  "lookalikes": [
-    {
-      "company_name": "...",
-      "company_domain": "...",
-      "reason": "Brief similarity explanation"
-    }
-  ]
-}
 """
 
 
@@ -603,6 +509,4 @@ RESEARCH REPORT
 ==================================================
 END REPORT
 ==================================================
-
-Suggest 5 to 10 similar companies as JSON.
 """

@@ -93,9 +93,8 @@ async def _filter_single_batch(
         batch_dicts = [
             {
                 "company_name": c["company_name"],
-                "company_domain": c.get(
-                    "company_domain"
-                ),
+                "company_domain": c.get("company_domain"),
+                "summary": c.get("summary", ""), # Added summary from lightweight search
             }
             for c in batch
         ]
@@ -140,9 +139,8 @@ async def _filter_single_batch(
             result.append(
                 CompanyInput(
                     company_name=name,
-                    company_domain=company.get(
-                        "company_domain"
-                    ),
+                    company_domain=company.get("company_domain"),
+                    summary=company.get("summary"),
                 )
             )
 
