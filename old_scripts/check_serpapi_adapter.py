@@ -1,7 +1,6 @@
 from dotenv import load_dotenv
 
-from adapters.serpapi_search import SerpAPISearchAdapter
-
+from infrastructure.serp_search import SerpSearchAdapter
 
 load_dotenv()
 

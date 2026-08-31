@@ -1,5 +1,4 @@
-from adapters.firecrawl_scraper import FirecrawlScraperAdapter
-
+from infrastructure.firecrawl_scraper import FirecrawlScraperAdapter
 print("========== FIRECRAWL ADAPTER TEST ==========")
 
 adapter = FirecrawlScraperAdapter()

@@ -1,5 +1,5 @@
 import json
-
+import sys
 import pytest
 
 from langchain_core.messages import (
@@ -7,7 +7,8 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-import graph
+import graph.research_subgraph
+sg = sys.modules["graph.research_subgraph"]
 
 
 # =========================================================
@@ -50,7 +51,7 @@ def test_build_research_context():
         }
     ]
 
-    context = graph.build_research_context(
+    context = sg.build_research_context(
         search_results=results,
         scraped_content="Microsoft scraped content",
     )
@@ -83,7 +84,7 @@ async def test_researcher_increments_iteration(
             )
 
     monkeypatch.setattr(
-        graph,
+        sg,
         "llm_adapter",
         FakeLLM(),
     )
@@ -92,7 +93,7 @@ async def test_researcher_increments_iteration(
         iteration=1,
     )
 
-    result = await graph.researcher_node(
+    result = await sg.researcher_node(
         state
     )
 
@@ -129,7 +130,7 @@ def test_router_at_maximum_iteration_returns_report():
         ],
     )
 
-    route = graph.route_after_researcher(
+    route = sg.route_after_researcher(
         state
     )
 
@@ -155,7 +156,7 @@ def test_router_without_tool_call_returns_report():
         ],
     )
 
-    route = graph.route_after_researcher(
+    route = sg.route_after_researcher(
         state
     )
 
@@ -184,7 +185,7 @@ def test_evaluator_routes_to_researcher():
         },
     )
 
-    route = graph.route_after_evaluator(
+    route = sg.route_after_evaluator(
         state
     )
 
@@ -209,7 +210,7 @@ def test_evaluator_sufficient_routes_to_report():
         },
     )
 
-    route = graph.route_after_evaluator(
+    route = sg.route_after_evaluator(
         state
     )
 
@@ -236,7 +237,7 @@ def test_evaluator_missing_query_routes_to_report():
         },
     )
 
-    route = graph.route_after_evaluator(
+    route = sg.route_after_evaluator(
         state
     )
 
@@ -265,7 +266,7 @@ def test_max_iterations_after_evaluator_routes_to_report():
         },
     )
 
-    route = graph.route_after_evaluator(
+    route = sg.route_after_evaluator(
         state
     )
 
@@ -316,7 +317,7 @@ def test_collect_tool_results_deduplicates_urls():
         ],
     )
 
-    result = graph.collect_tool_results(
+    result = sg.collect_tool_results(
         state
     )
 
@@ -360,7 +361,7 @@ def test_scrape_node_skips_existing_urls(
             return "NEW CONTENT"
 
     monkeypatch.setattr(
-        graph,
+        sg,
         "scraper_adapter",
         FakeScraper(),
     )
@@ -385,7 +386,7 @@ def test_scrape_node_skips_existing_urls(
         ],
     )
 
-    result = graph.scrape_node(
+    result = sg.scrape_node(
         state
     )
 
@@ -430,7 +431,7 @@ def test_scrape_node_limits_urls(
             return "CONTENT"
 
     monkeypatch.setattr(
-        graph,
+        sg,
         "scraper_adapter",
         FakeScraper(),
     )
@@ -452,7 +453,7 @@ def test_scrape_node_limits_urls(
         search_results=results
     )
 
-    graph.scrape_node(
+    sg.scrape_node(
         state
     )
 
@@ -487,7 +488,7 @@ def test_normalize_tool_call_preserves_company_identity():
         company_domain="microsoft.com",
     )
 
-    normalized = graph.normalize_research_tool_calls(
+    normalized = sg.normalize_research_tool_calls(
         response=response,
         state=state,
     )
@@ -542,7 +543,7 @@ def test_evaluator_query_has_priority():
         }
     )
 
-    normalized = graph.normalize_research_tool_calls(
+    normalized = sg.normalize_research_tool_calls(
         response=response,
         state=state,
     )
@@ -590,7 +591,7 @@ async def test_report_node(
             return "# Microsoft Report"
 
     monkeypatch.setattr(
-        graph,
+        sg,
         "llm_adapter",
         FakeLLM(),
     )
@@ -599,7 +600,7 @@ async def test_report_node(
         research_context="Microsoft evidence"
     )
 
-    result = await graph.report_node(
+    result = await sg.report_node(
         state
     )
 
@@ -632,6 +633,6 @@ def test_final_iteration_always_goes_to_report():
     )
 
     assert (
-        graph.route_after_evaluator(state)
+        sg.route_after_evaluator(state)
         == "report"
     )

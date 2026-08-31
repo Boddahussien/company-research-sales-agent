@@ -1,8 +1,10 @@
+import sys
 import pytest
 
 from langchain_core.messages import AIMessage
 
-import graph
+import graph.research_subgraph
+sg = sys.modules["graph.research_subgraph"]
 
 
 # =========================================================
@@ -48,7 +50,6 @@ class FakeLLM:
         self.evaluation_calls = 0
 
         self.report_calls = 0
-
 
     async def decide_next_action(
         self,
@@ -121,7 +122,6 @@ class FakeLLM:
             tool_calls=[],
         )
 
-
     async def evaluate_research(
         self,
         **kwargs,
@@ -171,7 +171,6 @@ class FakeLLM:
             ),
         }
 
-
     async def generate_report(
         self,
         **kwargs,
@@ -193,6 +192,12 @@ class FakeLLM:
 
         return "# Microsoft Research Report"
 
+    async def discover_lookalikes(
+        self,
+        **kwargs,
+    ):
+        return []
+
 
 # =========================================================
 # FAKE SEARCH TOOL
@@ -203,7 +208,6 @@ class FakeSearchAdapter:
     def __init__(self):
 
         self.calls = []
-
 
     def search(
         self,
@@ -261,7 +265,6 @@ class FakeScraper:
 
         self.calls = []
 
-
     def scrape(
         self,
         urls,
@@ -298,13 +301,13 @@ async def test_full_research_graph(
     # -----------------------------------------------------
 
     monkeypatch.setattr(
-        graph,
+        sg,
         "llm_adapter",
         fake_llm,
     )
 
     monkeypatch.setattr(
-        graph,
+        sg,
         "scraper_adapter",
         fake_scraper,
     )
@@ -325,7 +328,7 @@ async def test_full_research_graph(
     # Execute complete LangGraph
     # -----------------------------------------------------
 
-    result = await graph.research_graph.ainvoke(
+    result = await sg.research_subgraph.ainvoke(
         make_initial_state()
     )
 

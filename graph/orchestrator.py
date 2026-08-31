@@ -17,7 +17,7 @@ execution of deep research across filtered companies.
 
 import logging
 
-from langgraph.constants import Send
+from langgraph.types import Send
 from langgraph.graph import (
     StateGraph,
     START,

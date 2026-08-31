@@ -1,5 +1,4 @@
-from adapters.exa_search import ExaSearchAdapter
-
+from infrastructure.exa_search import ExaSearchAdapter
 
 adapter = ExaSearchAdapter()
 

@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from graph import research_graph
+from graph.research_subgraph import research_subgraph
 
 
 # =========================================================
@@ -64,7 +64,7 @@ async def test_real_company_research():
     # Run complete LangGraph
     # -----------------------------------------------------
 
-    result = await research_graph.ainvoke(
+    result = await research_subgraph.ainvoke(
         state
     )
 

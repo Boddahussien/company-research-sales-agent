@@ -1,7 +1,7 @@
 import asyncio
 from dotenv import load_dotenv
 
-from adapters.aurai_llm import AuraiLLMAdapter
+from infrastructure.aurai_llm import AuraiLLMAdapter
 
 
 load_dotenv()
