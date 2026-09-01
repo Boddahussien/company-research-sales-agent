@@ -47,6 +47,7 @@ class ResearchEvaluationOutput(BaseModel):
 class FilterCompanyOutput(BaseModel):
     company_name: str
     company_domain: str | None
+    fit_category: str = Field(description="Must be exactly one of: HIGH_FIT, POTENTIAL_FIT, NO_FIT")
     reason: str
 
 class FilterBatchOutput(BaseModel):
@@ -213,7 +214,7 @@ Always preserve the original company name and company domain when calling search
         return response.content
 
     # -------------------------------------------------
-    # ICP Filter
+    # ICP Filter (Categorizer)
     # -------------------------------------------------
 
     async def filter_companies_batch(
@@ -222,7 +223,7 @@ Always preserve the original company name and company domain when calling search
         icp_description: str,
     ) -> list[dict]:
         """
-        Filter a batch of companies against an ICP.
+        Filter a batch of companies against an ICP by categorizing them.
         Uses structured output.
         """
 
@@ -236,27 +237,27 @@ Always preserve the original company name and company domain when calling search
             ))
         ]
 
-        logger.info("Running ICP filter on %d companies (structured output)", len(companies))
+        logger.info("Running ICP Categorizer on %d companies (structured output)", len(companies))
 
         llm_structured = self.llm.with_structured_output(FilterBatchOutput)
         response = await llm_structured.ainvoke(messages)
 
-        relevant = [
+        categorized = [
             {
                 "company_name": c.company_name,
                 "company_domain": c.company_domain,
+                "fit_category": c.fit_category,
                 "reason": c.reason
             }
             for c in response.relevant_companies
         ]
 
         logger.info(
-            "ICP filter: %d/%d companies passed",
-            len(relevant),
-            len(companies),
+            "ICP Categorizer: processed %d companies",
+            len(categorized),
         )
 
-        return relevant
+        return categorized
 
     # -------------------------------------------------
     # Discovery / Lookalike

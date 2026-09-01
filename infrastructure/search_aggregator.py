@@ -27,11 +27,9 @@ class SearchAggregator(SearchPort):
         seen_urls = set()
 
         for adapter in self.search_adapters:
-
             adapter_name = adapter.__class__.__name__
 
             try:
-
                 adapter_results = adapter.search(
                     company_name=company_name,
                     company_domain=company_domain,
@@ -45,28 +43,15 @@ class SearchAggregator(SearchPort):
                 )
 
                 for result in adapter_results:
-
-                    url = result.get(
-                        "url",
-                        "",
-                    )
-
+                    url = result.get("url", "")
                     if not url or url in seen_urls:
                         continue
 
                     seen_urls.add(url)
-
-                    results.append(
-                        result
-                    )
+                    results.append(result)
 
             except Exception as e:
-
-                logger.exception(
-                    "%s failed: %s",
-                    adapter_name,
-                    e,
-                )
+                logger.exception("%s failed: %s", adapter_name, e)
 
         ranked_results = self._rank_results(
             results=results,
@@ -76,16 +61,12 @@ class SearchAggregator(SearchPort):
         )
 
         logger.info(
-            "SearchAggregator collected %d unique results",
+            "SearchAggregator collected %d unique results. Returning ALL ranked results.",
             len(results),
         )
 
-        logger.info(
-            "Returning top %d ranked results",
-            min(len(ranked_results), 10),
-        )
-
-        return ranked_results[:10]
+        # طالما عملنا سيرش ورجعنا بنتايج، هنرجعها كلها ومش هنعمل ليميت هنا
+        return ranked_results
 
     def _rank_results(
         self,
@@ -96,31 +77,18 @@ class SearchAggregator(SearchPort):
     ) -> list[dict]:
 
         for result in results:
-
             score = self._calculate_score(
                 result=result,
                 company_name=company_name,
                 company_domain=company_domain,
                 query=query,
             )
-
             result["score"] = score
 
         results.sort(
-            key=lambda item: item.get(
-                "score",
-                0,
-            ),
+            key=lambda item: item.get("score", 0),
             reverse=True,
         )
-
-        for result in results:
-
-            logger.info(
-                "Ranked result score=%d url=%s",
-                result.get("score", 0),
-                result.get("url"),
-            )
 
         return results
 
@@ -133,85 +101,32 @@ class SearchAggregator(SearchPort):
     ) -> int:
 
         score = 0
-
-        title = (
-            result.get("title")
-            or ""
-        ).lower()
-
-        snippet = (
-            result.get("snippet")
-            or ""
-        ).lower()
-
-        url = (
-            result.get("url")
-            or ""
-        ).lower()
-
+        title = (result.get("title") or "").lower()
+        snippet = (result.get("snippet") or "").lower()
+        url = (result.get("url") or "").lower()
         company = company_name.lower()
 
-        # -------------------------------------------------
-        # 1. Official company domain
-        # -------------------------------------------------
-
         if company_domain:
-
             domain = company_domain.lower()
-
             parsed = urlparse(url)
-
-            hostname = (
-                parsed.hostname
-                or ""
-            ).lower()
+            hostname = (parsed.hostname or "").lower()
 
             if hostname == domain:
                 score += 50
-
-            elif hostname.endswith(
-                "." + domain
-            ):
+            elif hostname.endswith("." + domain):
                 score += 40
-
-        # -------------------------------------------------
-        # 2. Company name relevance
-        # -------------------------------------------------
 
         if company in title:
             score += 20
-
         if company in snippet:
             score += 10
 
-        # -------------------------------------------------
-        # 3. Query keyword relevance
-        # -------------------------------------------------
-
         if query:
-
-            query_words = {
-                word.lower()
-                for word in query.split()
-                if len(word) >= 4
-            }
-
-            text = (
-                title
-                + " "
-                + snippet
-                + " "
-                + url
-            )
-
+            query_words = {word.lower() for word in query.split() if len(word) >= 4}
+            text = title + " " + snippet + " " + url
             for word in query_words:
-
                 if word in text:
                     score += 2
-
-        # -------------------------------------------------
-        # 4. High-value official pages
-        # -------------------------------------------------
 
         important_terms = {
             "annual report": 20,
@@ -227,16 +142,10 @@ class SearchAggregator(SearchPort):
         }
 
         for term, points in important_terms.items():
-
             if term in title:
                 score += points
-
             elif term in url:
                 score += points // 2
-
-        # -------------------------------------------------
-        # 5. Penalize weak / generic sources
-        # -------------------------------------------------
 
         weak_domains = [
             "pinterest.com",
@@ -247,7 +156,6 @@ class SearchAggregator(SearchPort):
         ]
 
         for weak_domain in weak_domains:
-
             if weak_domain in url:
                 score -= 20
 

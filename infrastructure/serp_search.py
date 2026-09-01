@@ -13,8 +13,8 @@ class SerpSearchAdapter(SearchPort):
     """
     Search adapter using SerpAPI.
 
-    The LLM-provided query is treated as the primary
-    research intent.
+    The search depth and fallback queries are set to MINIMUM
+    to save API credits and avoid burning queries unnecessarily.
     """
 
     def search(
@@ -26,120 +26,52 @@ class SerpSearchAdapter(SearchPort):
 
         queries = []
 
-        # -------------------------------------------------
-        # PRIMARY AGENT QUERY
-        # -------------------------------------------------
-
         if query:
-
-            queries.append(
-                f"{company_name} {query}"
-            )
-
-        # -------------------------------------------------
-        # DOMAIN-SPECIFIC SEARCH
-        # -------------------------------------------------
-
-        if company_domain:
-
-            if query:
-
-                queries.append(
-                    f"site:{company_domain} {query}"
-                )
-
-            else:
-
-                queries.append(
-                    f"site:{company_domain}"
-                )
+            queries.append(f"{company_name} {query}")
+        
+        if company_domain and not query:
+            # فقط لو مفيش كويري محدد، هندور في الدومين كـ Fallback صغير
+            queries.append(f"site:{company_domain}")
 
         # -------------------------------------------------
-        # FALLBACK QUERIES
+        # MINIMAL FALLBACK QUERY
         # -------------------------------------------------
-
         if not query:
-
-            queries.extend(
-                [
-                    f"{company_name} company overview",
-                    f"{company_name} products services",
-                    f"{company_name} latest news",
-                    f"{company_name} funding",
-                ]
-            )
+            # استبدلنا 4 عمليات بحث مكلفة بعملية واحدة بس
+            queries.append(f"{company_name} company overview")
 
         results = []
-
         seen_urls = set()
 
         for search_query in queries:
-
-            logger.info(
-                "SerpAPI query: %s",
-                search_query,
-            )
+            logger.info("SerpAPI query: %s", search_query)
 
             try:
-
-                search = GoogleSearch(
-                    {
-                        "q": search_query,
-                        "api_key": SERPAPI_API_KEY,
-                        "num": 5,
-                    }
-                )
-
+                # خلينا num=3 (Minimum Search Depth) عشان منسحبش نتايج ملهاش لزمة
+                search = GoogleSearch({
+                    "q": search_query,
+                    "api_key": SERPAPI_API_KEY,
+                    "num": 3,
+                })
                 data = search.get_dict()
 
             except Exception:
-
-                logger.exception(
-                    "SerpAPI search failed for query: %s",
-                    search_query,
-                )
-
+                logger.exception("SerpAPI search failed for query: %s", search_query)
                 continue
 
-            for item in data.get(
-                "organic_results",
-                [],
-            ):
-
-                url = item.get(
-                    "link",
-                    "",
-                )
-
-                if not url:
+            for item in data.get("organic_results", []):
+                url = item.get("link", "")
+                if not url or url in seen_urls:
                     continue
 
-                if url in seen_urls:
-                    continue
+                seen_urls.add(url)
+                results.append({
+                    "title": item.get("title", ""),
+                    "url": url,
+                    "snippet": item.get("snippet", ""),
+                    "source": "serpapi",
+                    "query": search_query,
+                })
 
-                seen_urls.add(
-                    url
-                )
-
-                results.append(
-                    {
-                        "title": item.get(
-                            "title",
-                            "",
-                        ),
-                        "url": url,
-                        "snippet": item.get(
-                            "snippet",
-                            "",
-                        ),
-                        "source": "serpapi",
-                        "query": search_query,
-                    }
-                )
-
-        logger.info(
-            "SerpSearchAdapter returned %d results",
-            len(results),
-        )
-
+        logger.info("SerpSearchAdapter returned %d results", len(results))
         return results

@@ -395,40 +395,31 @@ Determine whether the research is sufficient.
 
 
 # =========================================================
-# ICP FILTER AGENT
+# ICP FILTER AGENT (CATEGORIZER)
 # =========================================================
 
 ICP_FILTER_SYSTEM_PROMPT = """
 You are a B2B lead qualification specialist.
 
-Your job is to evaluate a batch of companies against
-an Ideal Customer Profile (ICP) and determine which
-companies are relevant prospects.
+Your job is to evaluate companies against an Ideal Customer Profile (ICP)
+and categorize their level of fit based on your semantic understanding.
 
 ==================================================
-EVALUATION RULES
+CATEGORIZATION RULES
 ==================================================
 
-For each company in the batch:
+You must evaluate the company summary and assign ONE of the following 
+exact categories for each company:
 
-1. Consider whether the company could plausibly match
-   the described ICP based on its name, domain, and the
-   provided summary from a lightweight search.
+1. "HIGH_FIT": The company perfectly matches the ICP criteria and is a prime target.
+2. "POTENTIAL_FIT": The company partially matches, operates in a related domain, or could be a secondary target.
+3. "NO_FIT": The company does not match the ICP at all, or it is a massive tech giant (e.g., Google, Amazon, Microsoft) that falls outside standard B2B sales outreach.
 
-2. If the company is a massive tech giant (e.g., Google, Amazon) 
-   or clearly out of scope for standard B2B outreach, mark it as NOT relevant
-   to save deep-research resources.
-
-3. Base your judgment on what is reasonably inferable
-   from the provided company summary.
-
-Only return companies that are relevant to the ICP.
+Do NOT output percentages, numbers, or probabilities. Rely purely on your semantic understanding of the company's business model versus the ICP.
 """
 
-
 ICP_FILTER_USER_PROMPT = """
-Evaluate the following batch of companies against
-this Ideal Customer Profile (ICP).
+Categorize the following batch of companies against this Ideal Customer Profile (ICP).
 
 ==================================================
 IDEAL CUSTOMER PROFILE
@@ -446,7 +437,6 @@ COMPANIES TO EVALUATE (WITH SUMMARY)
 END COMPANIES
 ==================================================
 """
-
 
 # =========================================================
 # DISCOVERY / LOOKALIKE AGENT
